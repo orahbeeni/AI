@@ -238,10 +238,11 @@ impl MediaReceiver {
         }
 
         let volume_slot: Arc<Mutex<Option<gst::Element>>> = Arc::new(Mutex::new(None));
-        let video_linked = Arc::new(AtomicBool::new(false));
-        let audio_linked = Arc::new(AtomicBool::new(false));
-
-        // tsdemux exposes pads once it sees the PMT
+        // tsdemux exposes pads once it sees the PMT, and replaces them all when
+        // the PMT changes (e.g. audio joins just after video). Each new pad
+        // therefore takes over from the branch built for the previous one.
+        let video_branch: Branch = Default::default();
+        let audio_branch: Branch = Default::default();
         {
             let pipeline_weak = pipeline.downgrade();
             let cfg = cfg.clone();
@@ -254,15 +255,14 @@ impl MediaReceiver {
                 let Some(s) = caps.structure(0) else { return };
                 let name = s.name().to_string();
                 let result = if name == "video/x-h264" {
-                    if video_linked.swap(true, Ordering::SeqCst) {
-                        return;
-                    }
+                    let mut branch = video_branch.lock().unwrap();
+                    remove_branch(&pipeline, &mut branch);
                     link_video(&pipeline, pad, &cfg, frames.clone(), stats.clone(), on_event.clone(), on_frame.clone())
+                        .map(|elements| *branch = elements)
                 } else if name.starts_with("audio/") && cfg.enable_audio {
-                    if audio_linked.swap(true, Ordering::SeqCst) {
-                        return;
-                    }
-                    link_audio(&pipeline, pad, &cfg, &volume_slot, stats.clone(), on_event.clone())
+                    let mut branch = audio_branch.lock().unwrap();
+                    remove_branch(&pipeline, &mut branch);
+                    link_audio(&pipeline, pad, &cfg, &volume_slot, stats.clone(), on_event.clone()).map(|elements| *branch = elements)
                 } else {
                     debug!(caps = %name, "ignoring tsdemux pad");
                     link_fakesink(&pipeline, pad)
@@ -325,6 +325,17 @@ impl Drop for MediaReceiver {
     }
 }
 
+/// The elements fed by one tsdemux pad, upstream first.
+type Branch = Arc<Mutex<Vec<gst::Element>>>;
+
+fn remove_branch(pipeline: &gst::Pipeline, elements: &mut Vec<gst::Element>) {
+    for el in elements.drain(..) {
+        // fails only for an element that is already gone
+        let _ = el.set_state(gst::State::Null);
+        let _ = pipeline.remove(&el);
+    }
+}
+
 fn add_chain(pipeline: &gst::Pipeline, pad: &gst::Pad, chain: &[&gst::Element]) -> Result<(), String> {
     pipeline.add_many(chain.iter().copied()).map_err(|e| e.to_string())?;
     gst::Element::link_many(chain.iter().copied()).map_err(|e| e.to_string())?;
@@ -339,6 +350,7 @@ fn add_chain(pipeline: &gst::Pipeline, pad: &gst::Pad, chain: &[&gst::Element]) 
 fn link_fakesink(pipeline: &gst::Pipeline, pad: &gst::Pad) -> Result<(), String> {
     let q = make("queue").map_err(|e| e.to_string())?;
     let sink = make("fakesink").map_err(|e| e.to_string())?;
+    sink.set_property("async", false);
     sink.set_property("sync", false);
     add_chain(pipeline, pad, &[&q, &sink])
 }
@@ -359,7 +371,7 @@ fn link_video(
     stats: Arc<Mutex<MediaStats>>,
     on_event: EventFn,
     on_frame: NotifyFn,
-) -> Result<(), String> {
+) -> Result<Vec<gst::Element>, String> {
     let queue = low_latency_queue()?;
     let parse = make("h264parse").map_err(|e| e.to_string())?;
     let (decoder, decoder_name) = pick_decoder(cfg.decoder).map_err(|e| e.to_string())?;
@@ -369,14 +381,20 @@ fn link_video(
         .max_buffers(2)
         .drop(true)
         .sync(cfg.av_sync)
+        // Sinks join an already running pipeline. If one waited to preroll,
+        // the pipeline would drop to PAUSED, where the live jitter buffer holds
+        // back the very data it is waiting for.
+        .async_(false)
         .build();
     if cfg.av_sync {
         appsink.set_property("max-lateness", 40_000_000i64);
     }
     info!(decoder = %decoder_name, "video decoder selected");
-    stats.lock().unwrap().decoder = decoder_name;
-
-    let mut index = 0u64;
+    let mut index = {
+        let mut s = stats.lock().unwrap();
+        s.decoder = decoder_name;
+        s.frames
+    };
     let mut last_caps: Option<(gst::Caps, gst_video::VideoInfo)> = None;
     appsink.set_callbacks(
         gst_app::AppSinkCallbacks::builder()
@@ -417,7 +435,9 @@ fn link_video(
             .build(),
     );
     let appsink: gst::Element = appsink.upcast();
-    add_chain(pipeline, pad, &[&queue, &parse, &decoder, &convert, &appsink])
+    let chain = [queue, parse, decoder, convert, appsink];
+    add_chain(pipeline, pad, &chain.each_ref())?;
+    Ok(chain.into())
 }
 
 fn link_audio(
@@ -427,15 +447,20 @@ fn link_audio(
     volume_slot: &Arc<Mutex<Option<gst::Element>>>,
     stats: Arc<Mutex<MediaStats>>,
     on_event: EventFn,
-) -> Result<(), String> {
+) -> Result<Vec<gst::Element>, String> {
     let caps = pad.current_caps().map(|c| c.to_string()).unwrap_or_default();
     let queue = low_latency_queue()?;
     let decodebin = make("decodebin").map_err(|e| e.to_string())?;
     let convert = make("audioconvert").map_err(|e| e.to_string())?;
     let resample = make("audioresample").map_err(|e| e.to_string())?;
     let volume = make("volume").map_err(|e| e.to_string())?;
-    volume.set_property("volume", cfg.volume);
-    volume.set_property("mute", cfg.muted);
+    // a replaced branch hands over what the user has set since the start
+    let (level, muted) = match volume_slot.lock().unwrap().as_ref() {
+        Some(old) => (old.property::<f64>("volume"), old.property::<bool>("mute")),
+        None => (cfg.volume, cfg.muted),
+    };
+    volume.set_property("volume", level);
+    volume.set_property("mute", muted);
     let sink = make(cfg.audio_sink.as_deref().unwrap_or("autoaudiosink")).map_err(|e| e.to_string())?;
     configure_audio_sink(&sink, cfg.av_sync);
 
@@ -462,10 +487,10 @@ fn link_audio(
         el.sync_state_with_parent().map_err(|e| e.to_string())?;
     }
     pad.link(&queue.static_pad("sink").unwrap()).map_err(|e| format!("{e:?}"))?;
-    *volume_slot.lock().unwrap() = Some(volume);
+    *volume_slot.lock().unwrap() = Some(volume.clone());
     stats.lock().unwrap().audio = Some(short_caps(&caps));
     on_event(MediaEvent::AudioStarted { caps: short_caps(&caps) });
-    Ok(())
+    Ok(vec![queue, decodebin, convert, resample, volume, sink])
 }
 
 fn short_caps(caps: &str) -> String {
@@ -478,6 +503,10 @@ fn configure_audio_sink(sink: &gst::Element, sync: bool) {
     fn tune(el: &gst::Element, sync: bool) {
         if el.has_property("sync") {
             el.set_property("sync", sync);
+        }
+        // see the note on the video appsink
+        if el.has_property("async") {
+            el.set_property("async", false);
         }
         if el.has_property("buffer-time") {
             el.set_property("buffer-time", 60_000i64);

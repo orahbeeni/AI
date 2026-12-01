@@ -9,7 +9,7 @@ window control the device.
 |---|---|---|---|
 | Wi-Fi Direct (phones, DeX, Windows) | wpa_supplicant D-Bus, **built and tested against a mock** | WinRT, **compiles, untested** | not possible (Apple exposes no Wi-Fi P2P API) |
 | Infrastructure / MS-MICE (Windows over your LAN) | yes | yes (compiles) | yes (compiles) |
-| Video, audio, window, UIBC | yes, tested | compiles | compiles |
+| Video, audio, window, UIBC | yes, tested | compiles | yes, tested with the simulated phone |
 
 ## Quick start (Ubuntu)
 
@@ -60,9 +60,25 @@ sudo ufw allow in on p2p-+ to any port 67 proto udp   # DHCP on Wi-Fi Direct lin
 * **Windows:** install the GStreamer MSVC runtime + development packages (gstreamer.freedesktop.org) and set
   `PKG_CONFIG_PATH`, then `cargo build --release -p wfd-app`. Windows' own "Wireless Display" feature uses the same
   Wi-Fi Direct receiver role. If it is installed and running, turn it off.
-* **macOS:** `brew install gstreamer` and build. Only Infrastructure mode is offered, and the window says so.
-  Windows finds MS-MICE receivers through Wi-Fi Direct probe responses, which a Mac can't send, so in practice
+* **macOS:** build the app and a disk image of it (see [macOS](#macos) below). Only Infrastructure mode is
+  offered, and the window says so. Windows finds MS-MICE receivers through Wi-Fi Direct probe responses, which a Mac can't send, so in practice
   Windows has to be pointed at the Mac some other way.
+
+### macOS
+
+```bash
+brew install gstreamer pkgconf librsvg
+scripts/build-macos.sh        # target/macos/Miracast Receiver.app and Miracast-Receiver-<version>-<arch>.dmg
+```
+
+Open the disk image and drag **Miracast Receiver** to Applications. GStreamer travels inside the app, so the
+Mac it is installed on needs nothing else. The build runs on the processor type of the Mac that made it
+(Apple silicon or Intel), on the macOS version of its Homebrew libraries or newer; the script prints both.
+
+The app is signed ad hoc, not notarised. A copy that was downloaded or sent to another Mac is blocked the first
+time: allow it in **System Settings → Privacy & Security → Open Anyway**. Allow local network access when
+macOS asks. The bundled libraries include GPL ones (x264 among them), so check their licences before
+distributing the image.
 
 ## Using it
 
@@ -169,7 +185,8 @@ miracast-receiver --selftest shot.png  # same with the window; saves a screensho
 
 * **Real hardware:** only one phone (a Galaxy S24 Ultra) on one Ubuntu laptop has been tried. File sharing hasn't
   been tried from a phone yet. Logs with `RUST_LOG=debug` show where a connection stops.
-* **Windows Wi-Fi Direct** (WinRT) and all macOS/Windows builds have only been compile-checked.
+* **Windows Wi-Fi Direct** (WinRT) and the Windows build have only been compile-checked.
+* **macOS** has been tested with the simulated phone only, not with a real source over the network.
 * **HDCP** isn't supported (`wfd_content_protection: none`), so protected video apps may refuse to cast.
 * **MS-MICE** without DTLS/PIN: the receiver advertises neither, so Windows uses an unencrypted session.
 * One source at a time. A second device is refused while one is connected.

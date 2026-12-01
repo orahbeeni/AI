@@ -42,6 +42,13 @@ pub struct TestSource {
     pipeline: gst::Pipeline,
 }
 
+/// Which AAC encoder exists varies by platform (Homebrew has no `voaacenc`).
+fn aac_encoder() -> &'static str {
+    const ENCODERS: [&str; 4] = ["voaacenc", "fdkaacenc", "faac", "avenc_aac"];
+    let found = init().ok().and_then(|()| ENCODERS.into_iter().find(|n| gst::ElementFactory::find(n).is_some()));
+    found.unwrap_or(ENCODERS[0])
+}
+
 impl TestSource {
     /// The pipeline description (valid `gst-launch-1.0` syntax).
     pub fn launch_line(c: &TestSourceConfig) -> String {
@@ -63,10 +70,11 @@ impl TestSource {
             port = c.port,
         );
         if c.audio {
-            s.push_str(
+            s.push_str(&format!(
                 " audiotestsrc is-live=true wave=ticks volume=0.2 ! audioconvert ! audioresample \
-                 ! audio/x-raw,rate=48000,channels=2 ! voaacenc bitrate=128000 ! aacparse ! queue ! mux.",
-            );
+                 ! audio/x-raw,rate=48000,channels=2 ! audioconvert ! {} bitrate=128000 ! aacparse ! queue ! mux.",
+                aac_encoder()
+            ));
         }
         s
     }

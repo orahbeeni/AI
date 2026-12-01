@@ -1,6 +1,8 @@
 //! Miracast receiver: shows a Samsung DeX / Android / Windows screen cast over
 //! Wi-Fi Display in a resizable desktop window.
 
+#[cfg(target_os = "macos")]
+mod bundle;
 mod config;
 mod engine;
 mod share;
@@ -96,6 +98,9 @@ enum Command {
 }
 
 fn main() {
+    // first, while this is still the only thread
+    #[cfg(target_os = "macos")]
+    bundle::use_bundled_gstreamer();
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,zbus=warn".into()))
         .with_target(false)
@@ -158,11 +163,14 @@ fn run_gui(cli: Cli) -> i32 {
         audio_sink: selftest.as_ref().map(|_| "fakesink".to_string()),
     };
     let title = format!("{} — Miracast Receiver", settings.name);
+    // On macOS an empty icon leaves the app bundle's own in the Dock; any other
+    // one (eframe's default included) would replace it while the app runs.
+    let icon = if cfg!(target_os = "macos") { egui::IconData::default() } else { window_icon() };
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title)
             .with_app_id("miracast-receiver")
-            .with_icon(window_icon())
+            .with_icon(icon)
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([480.0, 320.0])
             .with_fullscreen(cli.fullscreen),
