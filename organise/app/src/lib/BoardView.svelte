@@ -67,8 +67,30 @@
     return out;
   });
 
+  // ---- the filter box: a card shows when its text, or the text of anything above it, holds the words ----
+  const matching = $derived.by(() => {
+    const q = app.boardQuery.trim().toLowerCase();
+    if (!q) return null;
+    const out = new Set<string>();
+    const go = (n: Node, above: boolean) => {
+      const m = above || n.text.toLowerCase().includes(q);
+      if (m) out.add(n.id);
+      for (const k of n.children) go(k, m);
+    };
+    for (const l of app.doc.lists) go(l, false);
+    return out;
+  });
+  let queryEl: HTMLInputElement | undefined = $state();
+  function queryKey(e: KeyboardEvent) {
+    if (e.key === "Escape" && app.boardQuery) {
+      e.stopPropagation();
+      app.boardQuery = "";
+    }
+  }
+
   function visible(id: string) {
     if (app.isArchived(id)) return false; // archived categories stay off the board until unarchived
+    if (matching && !matching.has(id)) return false;
     if (!app.boardFilter) return true;
     return app.categoryOfNode(id)?.id === app.boardFilter;
   }
@@ -130,7 +152,7 @@
   }
 
   // ---- the "Not on the board" tray under the columns; its height is dragged by the bar above it ----
-  const tray = $derived(app.notOnBoard(app.boardFilter));
+  const tray = $derived(app.notOnBoard(app.boardFilter).filter((t) => !matching || matching.has(t.node.id)));
   const trayTarget = $derived(dnd.s?.target?.kind === "tray");
   /** a card from the board is being dragged: show the "Take off the board" drop icon */
   const offboard = $derived(dnd.s?.kind === "card" && !!app.columnOf(dnd.s.id));
@@ -212,6 +234,21 @@
       {/each}
     </div>
     <div class="actions">
+      <label class="query" class:on={!!app.boardQuery}>
+        <Icon name="search" size={14} />
+        <input bind:this={queryEl} bind:value={app.boardQuery} placeholder="Filter cards" aria-label="Filter cards" onkeydown={queryKey} spellcheck="false" />
+        {#if app.boardQuery}
+          <button
+            class="clear"
+            title="Clear the filter (Esc)"
+            aria-label="Clear the filter"
+            onclick={() => {
+              app.boardQuery = "";
+              queryEl?.focus();
+            }}><Icon name="close" size={12} /></button
+          >
+        {/if}
+      </label>
       <button class="btn" onclick={addListMenu}><Icon name="plus" size={15} /> Add list</button>
     </div>
   </header>
@@ -266,6 +303,7 @@
           {/each}
           {#if ti === c.cards.length}<div class="slot"></div>{/if}
           {#if !c.cards.length && ti < 0}<div class="empty-col faint">Drag lists here</div>{/if}
+          {#if matching && c.cards.length && !c.cards.some(visible) && ti < 0}<div class="empty-col faint">No matching cards</div>{/if}
           {#if c.cards.some((id) => app.isArchived(id))}
             {@const h = c.cards.filter((id) => app.isArchived(id)).length}
             <div class="hidden-note faint">{h} {h === 1 ? "card" : "cards"} in archived categories</div>
@@ -428,6 +466,51 @@
   }
   .actions {
     margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .query {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    width: 220px;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text3);
+    cursor: text;
+  }
+  .query:focus-within,
+  .query.on {
+    border-color: var(--accent);
+    color: var(--text2);
+  }
+  .query input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+  }
+  .query input::placeholder {
+    color: var(--text3);
+  }
+  .query .clear {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    color: var(--text2);
+  }
+  .query .clear:hover {
+    background: var(--hover);
   }
   .columns {
     flex: 1;

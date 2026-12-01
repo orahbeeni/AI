@@ -73,6 +73,10 @@ class AppState {
   collapsedCats = $state<Record<string, boolean>>({});
   query = $state("");
   boardFilter = $state<string | null>(null);
+  /** text typed in the board's filter box */
+  boardQuery = $state("");
+  /** the "New item from a Jira ticket" dialog is open, adding to this list (or sub-list) */
+  jiraDialog = $state<string | null>(null);
   searching = $state(false);
 
   menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -366,6 +370,12 @@ class AppState {
   }
 
   // ---------- lists ----------
+  /** Jira links are set up (Settings › Jira has prefixes and an address) */
+  get jiraOn(): boolean {
+    const j = this.doc.settings.jira;
+    return !!j?.url.trim() && j.prefixes.length > 0;
+  }
+
   addList(categoryId?: string | null) {
     const current = this.list && !this.isArchived(this.list.id) ? this.list.category : undefined;
     const cat = categoryId ?? current ?? this.activeCategories[0]?.id ?? null;
@@ -931,6 +941,38 @@ export function jiraTicket(
   // where the ticket number sits in `text` (after any leading spaces)
   const end = m[0].length;
   return { key, url: jira.url.trim() + key, label: jira.label.trim() || "JIRA", start: end - key.length, end };
+}
+
+/** Every ticket number in `text` whose prefix is in Settings › Jira, wherever it is. */
+export function jiraTickets(text: string, jira: JiraSettings | undefined): { key: string; url: string; start: number; end: number }[] {
+  if (!jira?.url.trim() || !jira.prefixes.length) return [];
+  const known = new Set(jira.prefixes.map((p) => p.trim().toUpperCase()));
+  const out: { key: string; url: string; start: number; end: number }[] = [];
+  for (const m of text.matchAll(/(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9_]*)-(\d+)(?![A-Za-z0-9])/g)) {
+    const prefix = m[1].toUpperCase();
+    if (!known.has(prefix)) continue;
+    const key = `${prefix}-${m[2]}`;
+    out.push({ key, url: jira.url.trim() + key, start: m.index!, end: m.index! + m[0].length });
+  }
+  return out;
+}
+
+/** The ticket number the caret is on (or right next to), if any. */
+export function jiraAt(text: string, offset: number, jira: JiraSettings | undefined) {
+  return jiraTickets(text, jira).find((t) => offset >= t.start && offset <= t.end) ?? null;
+}
+
+/** The ticket in a pasted Jira link (…/browse/ECOMD-881, …?selectedIssue=ECOMD-881) or a typed number (ecomd-881). */
+export function jiraFromInput(input: string, jira: JiraSettings | undefined): { key: string; prefix: string } | null {
+  const s = input.trim();
+  if (!s) return null;
+  const known = new Set((jira?.prefixes ?? []).map((p) => p.trim().toUpperCase()));
+  const all = [...s.matchAll(/(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9_]*)-(\d+)(?![A-Za-z0-9])/g)].map((m) => ({
+    prefix: m[1].toUpperCase(),
+    key: `${m[1].toUpperCase()}-${m[2]}`,
+  }));
+  // prefer a ticket with one of your prefixes, then the last one in a link (the ticket comes after the site's name)
+  return [...all].reverse().find((t) => known.has(t.prefix)) ?? all[all.length - 1] ?? null;
 }
 
 export async function openUrl(url: string) {

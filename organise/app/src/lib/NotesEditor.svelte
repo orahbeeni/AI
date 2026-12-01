@@ -7,6 +7,7 @@
   import { defaultKeymap } from "@codemirror/commands";
   import { markdown, markdownLanguage, markdownKeymap } from "@codemirror/lang-markdown";
   import { livePreview, previewTheme } from "./livePreview";
+  import { jiraNotes } from "./jiraNotes";
   import { openUrl } from "./state.svelte";
 
   let { value, onchange, placeholder = "" }: { value: string; onchange: (v: string) => void; placeholder?: string } = $props();
@@ -26,6 +27,7 @@
           EditorView.lineWrapping,
           drawSelection(),
           cmPlaceholder(placeholder),
+          jiraNotes,
           keymap.of([...markdownKeymap, ...defaultKeymap]),
           EditorView.contentAttributes.of({ spellcheck: "true", "aria-label": "Notes" }),
           EditorView.updateListener.of((u) => {

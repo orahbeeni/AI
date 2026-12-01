@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { markTickets, openTicketAtCaret } from "./jiraHighlight";
+  import JiraChip from "./JiraChip.svelte";
   import { app, progress } from "./state.svelte";
   import { dnd } from "./dnd.svelte";
   import { setCaret } from "./caret";
@@ -28,6 +30,12 @@
     const t = list?.text ?? "";
     if (titleEl && titleEl.textContent !== t) titleEl.textContent = t;
   });
+  // Jira ticket numbers in the title are underlined as links (Cmd/Ctrl+Enter or Cmd/Ctrl+click opens one)
+  $effect(() => {
+    const t = list?.text ?? "";
+    const color = list ? app.category(list.category)?.color : undefined;
+    if (titleEl) return markTickets(titleEl, t, color);
+  });
   $effect(() => {
     const f = app.focus;
     if (f && list && f.id === list.id && titleEl) {
@@ -39,7 +47,10 @@
 
   function titleKey(e: KeyboardEvent) {
     if (!list) return;
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      if (titleEl) openTicketAtCaret(titleEl, list.text);
+    } else if (e.key === "Enter") {
       e.preventDefault();
       const first = list.children[0];
       if (first) app.focus = { id: first.id, caret: "end" };
@@ -147,8 +158,10 @@
         spellcheck="true"
         oninput={() => app.setText(list.id, titleEl?.textContent ?? "")}
         onkeydown={titleKey}
+        onclick={(e) => (e.metaKey || e.ctrlKey) && titleEl && list && openTicketAtCaret(titleEl, list.text)}
       ></div>
       <div class="meta">
+        <JiraChip text={list.text} />
         {#if col}<span class="board-tag" style:--col={col.color ?? "var(--accent)"} title="On the board in {col.name}"><Icon name="board" size={12} />{col.name}</span>{/if}
         {#if p.total}
           <span>{p.done} of {p.total} done</span>
@@ -165,6 +178,7 @@
       </div>
       <div class="end" data-list-end={list.id} class:target={endTarget}>
         <button class="add" onclick={newItem}><Icon name="plus" size={15} /> New item</button>
+        {#if app.jiraOn}<button class="add jira" onclick={() => (app.jiraDialog = list.id)}><Icon name="plus" size={15} /> From Jira</button>{/if}
         {#if endTarget && app.fileDrop}
           <span class="drop-hint">Drop to add an item for each file</span>
         {/if}
@@ -298,6 +312,9 @@
     padding: 6px 8px 6px 20px;
     border-radius: 7px;
     font-size: 14.5px;
+  }
+  .add.jira {
+    padding-left: 8px;
   }
   .add:hover {
     color: var(--text);

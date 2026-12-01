@@ -3,6 +3,7 @@
   import { app } from "./state.svelte";
   import { dnd } from "./dnd.svelte";
   import Icon from "./Icon.svelte";
+  import JiraItemDialog from "./JiraItemDialog.svelte";
   import type { MenuItem } from "./types";
 
   let menuEl: HTMLDivElement | undefined = $state();
@@ -63,6 +64,7 @@
         else app.menu = null;
         e.stopPropagation();
       } else if (app.prompt) app.prompt = null;
+      else if (app.jiraDialog) app.jiraDialog = null;
       else if (app.confirm) app.confirm = null;
     }
   }
@@ -101,6 +103,8 @@
     {/each}
   </div>
 {/if}
+
+{#if app.jiraDialog}<JiraItemDialog />{/if}
 
 {#if app.prompt}
   <div class="scrim" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && (app.prompt = null)}>

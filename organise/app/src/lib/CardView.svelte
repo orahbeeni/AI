@@ -205,6 +205,7 @@
         </div>
         <div class="end" data-list-end={node.id} class:target={endTarget}>
           <button class="add" onclick={newItem}><Icon name="plus" size={15} /> New item</button>
+          {#if app.jiraOn}<button class="add jira" onclick={() => (app.jiraDialog = node.id)}><Icon name="plus" size={15} /> From Jira</button>{/if}
           {#if endTarget && app.fileDrop}<span class="drop-hint">Drop to add an item for each file</span>{/if}
         </div>
       </div>
@@ -348,6 +349,9 @@
     padding: 6px 8px 6px 20px;
     border-radius: 7px;
     font-size: 14.5px;
+  }
+  .add.jira {
+    padding-left: 8px;
   }
   .add:hover {
     color: var(--text);

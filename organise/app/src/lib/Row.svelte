@@ -1,7 +1,7 @@
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
-  import { app, isUrl, jiraTicket } from "./state.svelte";
-  import { markTicket } from "./jiraHighlight";
+  import { app, isUrl } from "./state.svelte";
+  import { markTickets, openTicketAtCaret } from "./jiraHighlight";
   import { dnd, startDrag, startSystemDrag } from "./dnd.svelte";
   import { caretOffset, caretOnEdge, setCaret } from "./caret";
   import LinkChip from "./LinkChip.svelte";
@@ -18,12 +18,10 @@
     if (el && el.textContent !== t) el.textContent = t;
   });
 
-  // a Jira ticket number at the start of the text takes the category's colour
+  // Jira ticket numbers are underlined as links; one at the start takes the category's colour
   $effect(() => {
-    const tk = jiraTicket(node.text, app.doc.settings.jira);
     const color = app.categoryOfNode(node.id)?.color;
-    if (!el || !tk || !color || el.textContent !== node.text) return;
-    return markTicket(el, tk.start, tk.end, color);
+    if (el) return markTickets(el, node.text, color);
   });
 
   $effect(() => {
@@ -65,7 +63,8 @@
     const ctrl = e.ctrlKey || e.metaKey;
     if (e.key === "Enter" && ctrl) {
       e.preventDefault();
-      app.toggleDone(node.id);
+      // on a Jira ticket number: open it; anywhere else: tick the item
+      if (!openTicketAtCaret(el, node.text)) app.toggleDone(node.id);
     } else if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       sync();
@@ -239,6 +238,7 @@
       oninput={sync}
       onkeydown={keydown}
       onpaste={paste}
+      onclick={(e) => (e.metaKey || e.ctrlKey) && el && openTicketAtCaret(el, node.text)}
     ></div>
     <JiraChip text={node.text} />
     {#each node.links as lid (lid)}
