@@ -224,6 +224,9 @@ pub struct Doc {
     pub read_only: bool,
     /// Tab shows the file rendered in an embedded web view instead of the text editor.
     pub html_view: bool,
+    /// For a Markdown preview tab: the id of the document it renders, and the tab title.
+    pub preview_of: Option<u64>,
+    pub preview_name: String,
     /// Hidden-encryption state; see `vault.rs`.
     pub vault: crate::vault::Vault,
     pub overwrite: bool,
@@ -314,6 +317,8 @@ impl Doc {
             version: 1,
             read_only: false,
             html_view: false,
+            preview_of: None,
+            preview_name: String::new(),
             vault: Default::default(),
             overwrite: false,
             opts: EditOpts::default(),
@@ -384,6 +389,9 @@ impl Doc {
     }
 
     pub fn display_name(&self) -> String {
+        if self.preview_of.is_some() {
+            return self.preview_name.clone();
+        }
         match &self.path {
             Some(p) => p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             None => format!("new {}", self.untitled_no),

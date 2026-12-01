@@ -14,6 +14,7 @@ mod icons;
 mod fonts;
 mod lang;
 mod lexer;
+mod mdpreview;
 mod ops;
 mod rowmap;
 mod search;

@@ -22,6 +22,7 @@ It runs on **Windows, macOS and Linux** from a single code base (egui/eframe for
 - Line operations: duplicate, delete, cut/copy, move up/down, join, split, transpose, sort (lexicographic / case-insensitive / numeric / random / reverse), remove duplicates / empty lines, trim whitespace, tabs ⇄ spaces, case conversion, comment toggling
 - Code folding (braces, indentation, markup tags, block comments), bookmarks, brace matching, smart highlighting of the selected word
 - Word wrap, indent guides, whitespace / EOL markers, edge column, zoom, full-screen and distraction-free ("Post-It") modes
+- Markdown preview (`Ctrl+Shift+M`, View > Markdown Preview): opens a rendered, live-updating preview of the document in the next tab (GitHub-style tables, task lists, strikethrough, footnotes; local images inlined); press it again in the preview to jump back to the source. A corner bar sets text zoom (also `Cmd`+wheel, pinch, `Cmd +/-/0`), maximum width and light/dark with subtle heading accents; the last choices are remembered
 - Word-based auto-completion (`Ctrl+Space`), document map (minimap), function list, folder-as-workspace tree
 
 **Files & encodings**

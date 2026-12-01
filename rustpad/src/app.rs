@@ -86,6 +86,14 @@ pub struct App {
     pub webview: Option<wry::WebView>,
     pub webview_rect: Option<egui::Rect>,
     pub webview_url: String,
+    /// Source document version last rendered into a Markdown preview web view.
+    pub webview_md_ver: u64,
+    /// Preview colour scheme last applied to the web view ("light" / "dark").
+    pub webview_md_theme: &'static str,
+    /// Messages from the preview page's controls (via IPC: `theme:`, `zoom:`, `width:`), handled on the next frame.
+    pub md_page_msgs: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    /// When a preview setting last changed and has not been written to disk yet.
+    pub md_settings_dirty: Option<std::time::Instant>,
     pub playing: bool,
     pub closed: Vec<Closed>,
     pub clipboard: Option<arboard::Clipboard>,
@@ -149,6 +157,10 @@ impl App {
             webview: None,
             webview_rect: None,
             webview_url: String::new(),
+            webview_md_ver: 0,
+            webview_md_theme: "",
+            md_page_msgs: Default::default(),
+            md_settings_dirty: None,
             playing: false,
             closed: Vec::new(),
             clipboard: arboard::Clipboard::new().ok(),
@@ -225,6 +237,34 @@ impl App {
     pub fn doc(&mut self) -> &mut Doc {
         let i = self.active.min(self.tabs.len() - 1);
         &mut self.tabs[i]
+    }
+
+    /// Open (or switch to) a live-rendered preview of the active document in the tab after it.
+    /// From a preview tab, go back to its source.
+    pub fn open_md_preview(&mut self) {
+        let cur = self.doc_ref();
+        if let Some(src) = cur.preview_of {
+            if let Some(i) = self.tabs.iter().position(|d| d.id == src) {
+                self.select_tab(i);
+            }
+            return;
+        }
+        let src = cur.id;
+        if let Some(i) = self.tabs.iter().position(|d| d.preview_of == Some(src)) {
+            self.select_tab(i);
+            return;
+        }
+        let mut d = Doc::new();
+        d.read_only = true;
+        d.html_view = true;
+        d.preview_of = Some(src);
+        d.preview_name = format!("Preview {}", cur.display_name());
+        let at = self.active.min(self.tabs.len() - 1) + 1;
+        self.tabs.insert(at, d);
+        if self.view2 >= at && self.view2 + 1 < self.tabs.len() {
+            self.view2 += 1;
+        }
+        self.select_tab(at);
     }
 
     pub fn doc_ref(&self) -> &Doc {
@@ -1156,6 +1196,11 @@ impl App {
                 if let Some(p) = self.doc_ref().path.clone() {
                     open_with_default(&p.to_string_lossy());
                 }
+            }
+            Cmd::MarkdownPreview => self.open_md_preview(),
+            Cmd::SetMdPreviewTheme(t) => {
+                self.settings.md_preview_theme = t;
+                self.settings.save();
             }
             Cmd::Shortcuts => self.dialogs.shortcuts_open = true,
             Cmd::Nop => {}

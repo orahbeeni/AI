@@ -60,6 +60,11 @@ pub struct Settings {
     pub final_newline_on_save: bool,
     pub hide_vault_menu: bool,
     pub zoom: f32,
+    /// Markdown preview colours: "auto" (follow the editor theme), "light" or "dark".
+    pub md_preview_theme: String,
+    /// Markdown preview text zoom (1.0 = 15px body text) and maximum content width in px (0 = full width).
+    pub md_preview_zoom: f32,
+    pub md_preview_width: u32,
     pub recent_files: Vec<String>,
     pub max_recent: usize,
     pub find: Query,
@@ -80,6 +85,9 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             theme: "Default".into(),
+            md_preview_theme: "auto".into(),
+            md_preview_zoom: 1.0,
+            md_preview_width: 860,
             font_size: 14.0,
             font_name: String::new(),
             tab_width: 4,

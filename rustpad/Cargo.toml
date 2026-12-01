@@ -27,6 +27,7 @@ getrandom = "0.4.3"
 globset = "0.4.20"
 md-5 = "0.11.0"
 png = "0.18.1"
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 regex = "1.13.1"
 rfd = "0.17.2"
 ropey = { version = "1.6", default-features = false, features = ["cr_lines"] }

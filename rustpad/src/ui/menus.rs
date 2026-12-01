@@ -243,6 +243,12 @@ impl App {
                 check(ui, cmds, "Function List", s.function_list, Cmd::ToggleFunctionList);
                 check(ui, cmds, "Folder as Workspace", s.workspace, Cmd::ToggleWorkspace);
                 check(ui, cmds, "Search Results Panel", self.show_results, Cmd::ToggleResults);
+                item(ui, cmds, "Markdown Preview", Cmd::MarkdownPreview);
+                ui.menu_button("Markdown Preview Theme", |ui| {
+                    for (label, v) in [("Auto (follow editor theme)", "auto"), ("Light", "light"), ("Dark", "dark")] {
+                        radio(ui, cmds, label, s.md_preview_theme == v, Cmd::SetMdPreviewTheme(v.into()));
+                    }
+                });
                 ui.separator();
                 check(ui, cmds, "Tool Bar", s.tool_bar, Cmd::ToggleToolBar);
                 check(ui, cmds, "Tab Bar", s.tab_bar, Cmd::ToggleTabBar);
@@ -552,6 +558,7 @@ impl App {
                         item(ui, cmds, "Copy Full Path", Cmd::CopyPath);
                         item(ui, cmds, "Copy Filename", Cmd::CopyFilename);
                         item(ui, cmds, "Read-Only", Cmd::ToggleReadOnly);
+                        item(ui, cmds, "Markdown Preview", Cmd::MarkdownPreview);
                     });
                 }
                 if ui.add(egui::Button::new("+").min_size(Vec2::new(24.0, 22.0))).on_hover_text("New").clicked() {

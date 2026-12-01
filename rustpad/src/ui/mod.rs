@@ -124,6 +124,7 @@ impl eframe::App for App {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
         }
         self.ui_inner(ui);
+        self.apply_md_page_msgs(&ui.ctx().clone());
         self.sync_webview(frame, &ui.ctx().clone());
         if let Some(th) = std::env::var("RP_TRACE").ok().and_then(|v| v.parse::<f64>().ok().or(Some(25.0))) {
             let ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -140,11 +141,49 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        // settings changed in a Markdown preview just before quitting (saved just below)
+        self.apply_md_page_msgs(&egui::Context::default());
         self.settings.save();
     }
 }
 
 impl App {
+    /// Apply what the preview page reported: text to copy, or a theme / zoom / width choice, which goes
+    /// to the settings and is written to disk once it has stopped changing for a moment.
+    fn apply_md_page_msgs(&mut self, ctx: &egui::Context) {
+        let msgs: Vec<String> = std::mem::take(&mut *self.md_page_msgs.borrow_mut());
+        let mut changed = false;
+        for m in &msgs {
+            if let Some(text) = m.strip_prefix("copy:") {
+                if let Some(c) = self.clipboard.as_mut() {
+                    let _ = c.set_text(text.to_string());
+                }
+                continue;
+            }
+            changed = true;
+            if let Some(t) = m.strip_prefix("theme:") {
+                self.webview_md_theme = if t == "dark" { "dark" } else { "light" };
+                self.settings.md_preview_theme = self.webview_md_theme.to_string();
+            } else if let Some(z) = m.strip_prefix("zoom:").and_then(|z| z.parse::<f32>().ok()) {
+                self.settings.md_preview_zoom = z.clamp(0.5, 3.0);
+            } else if let Some(w) = m.strip_prefix("width:").and_then(|w| w.parse::<u32>().ok()) {
+                self.settings.md_preview_width = w;
+            }
+        }
+        const SAVE_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+        if changed {
+            self.md_settings_dirty = Some(std::time::Instant::now());
+        }
+        if let Some(t) = self.md_settings_dirty {
+            if t.elapsed() >= SAVE_DELAY {
+                self.settings.save();
+                self.md_settings_dirty = None;
+            } else {
+                ctx.request_repaint_after(SAVE_DELAY - t.elapsed());
+            }
+        }
+    }
+
     /// Show the web view over the editor area when an HTML view tab is active, hide it otherwise.
     fn sync_webview(&mut self, frame: &eframe::Frame, frame_ctx: &egui::Context) {
         // The native web view paints above all egui content, so hide it while a menu,
@@ -159,7 +198,39 @@ impl App {
             }
             return;
         };
-        let url = self.tabs[self.active.min(self.tabs.len() - 1)].path.as_ref().map(|p| format!("file://{}", p.display())).unwrap_or_default();
+        let md_scheme: &'static str = match self.settings.md_preview_theme.as_str() {
+            "light" => "light",
+            "dark" => "dark",
+            _ => {
+                let dark = self.themes.iter().find(|t| t.name == self.settings.theme).is_some_and(|t| t.dark);
+                if dark { "dark" } else { "light" }
+            }
+        };
+        let cur = &self.tabs[self.active.min(self.tabs.len() - 1)];
+        // A Markdown preview renders its source document's live text; anything else loads its file.
+        let md_src = cur.preview_of.map(|src| self.tabs.iter().find(|d| d.id == src));
+        let md_ver = md_src.map(|d| d.map_or(u64::MAX, |d| d.version));
+        let md_text = |src: Option<&crate::doc::Doc>| match src {
+            Some(d) => (d.text_string(), d.path.as_ref().and_then(|p| p.parent().map(|p| p.to_path_buf()))),
+            None => (std::rc::Rc::new("*The source document was closed.*".to_string()), None),
+        };
+        let url = match cur.preview_of {
+            Some(src) => format!("rustpad-md:{src}"),
+            None => cur.path.as_ref().map(|p| format!("file://{}", p.display())).unwrap_or_default(),
+        };
+        if let (Some(w), Some(_)) = (&self.webview, md_src) {
+            if self.webview_url == url && self.webview_md_theme != md_scheme {
+                let _ = w.evaluate_script(&crate::mdpreview::theme_script(md_scheme));
+                self.webview_md_theme = md_scheme;
+            }
+        }
+        if let (Some(w), Some(src), Some(ver)) = (&self.webview, md_src, md_ver) {
+            if self.webview_url == url && self.webview_md_ver != ver {
+                let (text, base) = md_text(src);
+                let _ = w.evaluate_script(&crate::mdpreview::update_script(&text, base.as_deref()));
+                self.webview_md_ver = ver;
+            }
+        }
         if self.webview.is_none() || self.webview_url != url {
             self.webview = None;
             #[cfg(target_os = "linux")]
@@ -169,7 +240,34 @@ impl App {
                 self.tabs[i].html_view = false;
                 return;
             }
-            match wry::WebViewBuilder::new().with_url(&url).build_as_child(frame) {
+            let builder = match (md_src, md_ver) {
+                (Some(src), Some(ver)) => {
+                    let (text, base) = md_text(src);
+                    let view = crate::mdpreview::View { scheme: md_scheme, zoom: self.settings.md_preview_zoom, width: self.settings.md_preview_width };
+                    let html = crate::mdpreview::render_page(&text, base.as_deref(), &view);
+                    self.webview_md_ver = ver;
+                    self.webview_md_theme = md_scheme;
+                    let from_page = self.md_page_msgs.clone();
+                    let wake = ctx.clone();
+                    // links open in the default browser instead of replacing the preview
+                    wry::WebViewBuilder::new()
+                        .with_html(html)
+                        .with_ipc_handler(move |req| {
+                            from_page.borrow_mut().push(req.body().clone());
+                            // the web view has the keyboard and mouse, so egui would not redraw on its own
+                            wake.request_repaint();
+                        })
+                        .with_navigation_handler(|u| {
+                        if u.starts_with("http://") || u.starts_with("https://") || u.starts_with("mailto:") {
+                            crate::app::open_with_default(&u);
+                            return false;
+                        }
+                        true
+                    })
+                }
+                _ => wry::WebViewBuilder::new().with_url(&url),
+            };
+            match builder.build_as_child(frame) {
                 Ok(w) => self.webview = Some(w),
                 Err(e) => {
                     self.set_status(format!("Cannot create web view: {e}"));
