@@ -87,6 +87,16 @@ Outlook emails. Dragging an item from a card window onto the main window works d
 passes the pointer's screen position to the main window (on Linux it's a system drag, because Wayland keeps
 screen positions to itself). `ORGANISE_ITEM_DRAG=relay ./run.sh` tries the Windows way on Linux (X11 only).
 
+## macOS
+
+`./tools/build-macos.sh` (on a Mac) builds `dist/Organise_<version>_<arch>.dmg` for that Mac's processor; open it
+and drag Organise onto Applications. Data goes to `~/Organise`. Use ⌘ where this file says Ctrl. The app is signed
+ad hoc, so a Mac that downloaded the .dmg blocks it the first time (System Settings › Privacy & Security ›
+*Open Anyway*). The script makes the macOS icon from `design/images/icon.png`, with the margin macOS icons have.
+
+Not on macOS yet: moves are not watched while Organise runs (they're found the next time it starts), and dragging
+an item from a card window onto the main window fails its self-test checks and hasn't been tried by hand.
+
 ## How file tracking works on Linux
 
 Linux allows a limited number of folder watches (65,536 here; this home folder has ~409,000 folders), so
