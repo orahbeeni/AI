@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Category, Column, Doc, Kind, Link, LoadResult, MenuItem, MoveRecord, Node, View } from "./types";
+import type { Category, Column, Doc, JiraSettings, Kind, Link, LoadResult, MenuItem, MoveRecord, Node, View } from "./types";
 
 const ALPHABET = "abcdefghijkmnopqrstuvwxyz23456789";
 export function newId(prefix: string): string {
@@ -915,6 +915,30 @@ export function progress(n: Node): { done: number; total: number } {
       }
     });
   return { done, total };
+}
+
+/** The Jira ticket at the start of `text` (e.g. "ECOMD-881 Fix login" -> ECOMD-881), when its prefix is in Settings. */
+export function jiraTicket(
+  text: string,
+  jira: JiraSettings | undefined,
+): { key: string; url: string; label: string; start: number; end: number } | null {
+  if (!jira?.url.trim() || !jira.prefixes.length) return null;
+  const m = /^\s*([A-Za-z][A-Za-z0-9_]*)-(\d+)(?![A-Za-z0-9])/.exec(text);
+  if (!m) return null;
+  const prefix = m[1].toUpperCase();
+  if (!jira.prefixes.some((p) => p.trim().toUpperCase() === prefix)) return null;
+  const key = `${prefix}-${m[2]}`;
+  // where the ticket number sits in `text` (after any leading spaces)
+  const end = m[0].length;
+  return { key, url: jira.url.trim() + key, label: jira.label.trim() || "JIRA", start: end - key.length, end };
+}
+
+export async function openUrl(url: string) {
+  try {
+    await invoke("open_url", { url });
+  } catch (e) {
+    app.say(String(e), "error");
+  }
 }
 
 export function linkCount(n: Node): number {

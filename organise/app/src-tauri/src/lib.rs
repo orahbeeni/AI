@@ -290,6 +290,28 @@ fn open_link(app: AppHandle, state: State<AppState>, id: String) -> Result<(), S
     app.opener().open_path(path, None::<&str>).map_err(err)
 }
 
+/// Opens a web address in the browser (Jira tickets); only http(s).
+#[tauri::command]
+fn open_url(app: AppHandle, url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(format!("Not a web address: {url}"));
+    }
+    app.opener().open_url(url, None::<&str>).map_err(err)
+}
+
+/// The folder a file was last seen in, or the nearest folder above it that still exists (to open a file picker there).
+#[tauri::command]
+fn nearest_folder(path: String) -> Option<String> {
+    let mut p = Path::new(&path).parent();
+    while let Some(d) = p {
+        if d.is_dir() {
+            return Some(d.display().to_string());
+        }
+        p = d.parent();
+    }
+    None
+}
+
 #[tauri::command]
 fn reveal_link(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
     let l = link_of(&state, &id)?;
@@ -541,6 +563,8 @@ pub fn run() {
             add_paths,
             add_url,
             open_link,
+            open_url,
+            nearest_folder,
             reveal_link,
             relink,
             search_again,

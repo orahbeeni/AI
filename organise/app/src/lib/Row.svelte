@@ -1,9 +1,11 @@
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
-  import { app, isUrl } from "./state.svelte";
+  import { app, isUrl, jiraTicket } from "./state.svelte";
+  import { markTicket } from "./jiraHighlight";
   import { dnd, startDrag, startSystemDrag } from "./dnd.svelte";
   import { caretOffset, caretOnEdge, setCaret } from "./caret";
   import LinkChip from "./LinkChip.svelte";
+  import JiraChip from "./JiraChip.svelte";
   import Icon from "./Icon.svelte";
   import type { MenuItem, Node } from "./types";
 
@@ -14,6 +16,14 @@
   $effect(() => {
     const t = node.text;
     if (el && el.textContent !== t) el.textContent = t;
+  });
+
+  // a Jira ticket number at the start of the text takes the category's colour
+  $effect(() => {
+    const tk = jiraTicket(node.text, app.doc.settings.jira);
+    const color = app.categoryOfNode(node.id)?.color;
+    if (!el || !tk || !color || el.textContent !== node.text) return;
+    return markTicket(el, tk.start, tk.end, color);
   });
 
   $effect(() => {
@@ -230,6 +240,7 @@
       onkeydown={keydown}
       onpaste={paste}
     ></div>
+    <JiraChip text={node.text} />
     {#each node.links as lid (lid)}
       <LinkChip id={lid} nodeId={node.id} />
     {/each}

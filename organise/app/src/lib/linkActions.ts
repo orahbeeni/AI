@@ -1,4 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
+import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { app } from "./state.svelte";
 import type { Link, MenuItem } from "./types";
@@ -11,7 +12,9 @@ export function linkIcon(l: Link | undefined): string {
 }
 
 export async function chooseFileFor(l: Link) {
-  const picked = await open({ multiple: false, directory: l.kind === "folder", title: `Choose the new location of ${l.name}` });
+  // start in the folder it was last known to be in (or the nearest one above that still exists)
+  const defaultPath = l.path ? ((await invoke<string | null>("nearest_folder", { path: l.path }).catch(() => null)) ?? undefined) : undefined;
+  const picked = await open({ multiple: false, directory: l.kind === "folder", title: `Choose the new location of ${l.name}`, defaultPath });
   if (typeof picked === "string") await app.relink(l.id, picked);
 }
 

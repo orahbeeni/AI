@@ -34,6 +34,17 @@ export interface Settings {
   cardOpens?: "popup" | "page";
   /** colour mode (missing means "system") */
   theme?: "system" | "light" | "dark";
+  /** Jira ticket numbers at the start of an item become a link */
+  jira?: JiraSettings;
+}
+
+export interface JiraSettings {
+  /** e.g. ["ECOMD", "DFCT"] */
+  prefixes: string[];
+  /** the ticket number is added to this, e.g. https://example.atlassian.net/browse/ */
+  url: string;
+  /** what the link says */
+  label: string;
 }
 
 export interface Doc {

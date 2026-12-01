@@ -90,6 +90,31 @@ pub struct Settings {
     pub card_opens: CardOpens,
     #[serde(default)]
     pub theme: Theme,
+    /// Jira ticket numbers at the start of an item's text become a link.
+    #[serde(default)]
+    pub jira: Jira,
+}
+
+/// Which ticket prefixes to look for (e.g. ECOMD, DFCT), the URL the ticket number is added to, and the link's label.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Jira {
+    #[serde(default)]
+    pub prefixes: Vec<String>,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default = "jira_label")]
+    pub label: String,
+}
+
+fn jira_label() -> String {
+    "JIRA".into()
+}
+
+impl Default for Jira {
+    fn default() -> Self {
+        Jira { prefixes: vec![], url: String::new(), label: jira_label() }
+    }
 }
 
 /// Light or dark colours: as the system is set, or always one of them.
@@ -104,7 +129,7 @@ pub enum Theme {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { watched: vec![], skip_hidden: true, auto_search: true, card_opens: CardOpens::Popup, theme: Theme::System }
+        Settings { watched: vec![], skip_hidden: true, auto_search: true, card_opens: CardOpens::Popup, theme: Theme::System, jira: Jira::default() }
     }
 }
 

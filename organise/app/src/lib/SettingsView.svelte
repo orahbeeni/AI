@@ -72,6 +72,16 @@
     app.done(v === "popup" ? "Clicking a card now opens it in a pop-up" : "Clicking a card now opens it as a full page");
   }
 
+  // ---- Jira ----
+  const jira = $derived(app.doc.settings.jira ?? { prefixes: [], url: "", label: "JIRA" });
+  function setJira(patch: Partial<typeof jira>) {
+    const next = { ...jira, ...patch };
+    if (JSON.stringify(next) === JSON.stringify(jira)) return;
+    app.change(() => (app.doc.settings.jira = next));
+  }
+  const parsePrefixes = (v: string) => [...new Set(v.split(/[\s,;]+/).map((x) => x.trim().toUpperCase().replace(/-+$/, "")).filter(Boolean))];
+  const example = $derived(jira.prefixes[0] ? `${jira.prefixes[0]}-881` : "ECOMD-881");
+
   async function addWatched() {
     const dir = await open({ directory: true, multiple: false });
     if (typeof dir !== "string") return;
@@ -168,6 +178,39 @@
       </button>
     </div>
 
+    <div class="section-label">Jira</div>
+    <div class="row">
+      <div class="label">
+        <span>Ticket prefixes</span>
+        <span class="muted small">An item starting with one of these, like {example}, gets a link to the ticket. Separate them with commas.</span>
+      </div>
+      <input
+        class="field"
+        placeholder="e.g. ECOMD, DFCT"
+        value={jira.prefixes.join(", ")}
+        onchange={(e) => setJira({ prefixes: parsePrefixes(e.currentTarget.value) })}
+      />
+    </div>
+    <div class="row">
+      <div class="label">
+        <span>Ticket address</span>
+        <span class="muted small">The ticket number is added to the end{jira.url.trim() ? `: ${jira.url.trim()}${example}` : "."}</span>
+      </div>
+      <input
+        class="field wide"
+        placeholder="e.g. https://company.atlassian.net/browse/"
+        value={jira.url}
+        onchange={(e) => setJira({ url: e.currentTarget.value.trim() })}
+      />
+    </div>
+    <div class="row">
+      <div class="label">
+        <span>Link label</span>
+        <span class="muted small">What the link on the item says.</span>
+      </div>
+      <input class="field narrow" placeholder="JIRA" value={jira.label} onchange={(e) => setJira({ label: e.currentTarget.value.trim() || "JIRA" })} />
+    </div>
+
     <div class="section-label">Email</div>
     <div class="row">
       <Icon name="mail" size={18} />
@@ -249,6 +292,32 @@
   }
   .section-label {
     margin: 26px 0 10px;
+  }
+  .field {
+    width: 220px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+  }
+  .field::placeholder {
+    color: var(--text3);
+    font-style: italic;
+    opacity: 0.7;
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .field.wide {
+    width: 320px;
+  }
+  .field.narrow {
+    width: 110px;
   }
   .row {
     display: flex;

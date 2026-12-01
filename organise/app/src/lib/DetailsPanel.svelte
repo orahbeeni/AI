@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NotesEditor from "./NotesEditor.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { app, ago, dirOf, shortPath } from "./state.svelte";
   import { linkIcon, linkMenu } from "./linkActions";
@@ -171,12 +172,10 @@
     {/each}
 
     <div class="head"><span class="section-label">Notes</span></div>
-    <textarea
-      class="notes"
-      value={f.node.notes}
-      placeholder="Add notes…"
-      oninput={(e) => app.setNotes(f.node.id, e.currentTarget.value)}
-    ></textarea>
+    {#key f.node.id}
+      {@const nid = f.node.id}
+      <NotesEditor value={f.node.notes} placeholder="Add notes… (Markdown)" onchange={(v) => app.setNotes(nid, v)} />
+    {/key}
 
     <button class="more" onclick={() => (more = !more)}>
       <span>
@@ -364,17 +363,6 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .notes {
-    flex: 1 1 auto;
-    min-height: 140px;
-    resize: vertical;
-    border: 0;
-    border-radius: 10px;
-    padding: 10px 12px;
-    background: color-mix(in srgb, var(--chip) 70%, var(--bg));
-    outline: none;
-    line-height: 1.5;
   }
   .more {
     margin-top: 14px;

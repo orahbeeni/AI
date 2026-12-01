@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { app, linkCount, progress, PALETTE } from "./state.svelte";
+  import { app, jiraTicket, linkCount, progress, PALETTE } from "./state.svelte";
   import { dnd, startDrag } from "./dnd.svelte";
   import Icon from "./Icon.svelte";
   import CardPeek from "./CardPeek.svelte";
+  import JiraChip from "./JiraChip.svelte";
 
   // leaving the board (sidebar, Ctrl+1…) closes a card pop-up
   onDestroy(() => (app.peekId = null));
@@ -15,8 +16,56 @@
     const f = app.find(id);
     if (!f) return null;
     const cat = app.category(f.list.category);
-    return { node: f.node, list: f.list, cat, p: progress(f.node), links: linkCount(f.node), sub: f.parent ? f.list.text : null };
+    const par = f.parent ? f.parent.text || "Untitled" : null;
+    const short = par && par.length > 10 ? par.slice(0, 10).trimEnd() + "…" : par;
+    return { node: f.node, list: f.list, cat, p: progress(f.node), links: linkCount(f.node), parent: short, parentFull: par, top: f.depth === 0, tk: jiraTicket(f.node.text, app.doc.settings.jira) };
   }
+
+  // ---- hovering a card draws curves to its parent's card and its children's cards (when they're on the board) ----
+  let hoverId: string | null = $state(null);
+  let redraw = $state(0); // bumped on scroll / resize so the curves follow the cards
+  const bump = () => redraw++;
+  const onBoard = (id: string) => !!app.columnOf(id) && visible(id);
+  const splines = $derived.by(() => {
+    redraw;
+    if (!hoverId || dnd.s || !boardEl) return [];
+    const f = app.find(hoverId);
+    if (!f) return [];
+    const others: { id: string; up: boolean }[] = [];
+    if (f.parent && onBoard(f.parent.id)) others.push({ id: f.parent.id, up: true });
+    for (const k of f.node.children) if (onBoard(k.id)) others.push({ id: k.id, up: false });
+    const el = (id: string) => boardEl!.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
+    const me = el(hoverId);
+    if (!me) return [];
+    const o = boardEl.getBoundingClientRect();
+    const mine = me.getBoundingClientRect();
+    const out: { d: string; x1: number; y1: number }[] = [];
+    for (const t of others) {
+      const e = el(t.id);
+      if (!e) continue;
+      // always drawn parent -> child, so the arrowhead lands on the child
+      const a = t.up ? e.getBoundingClientRect() : mine;
+      const b = t.up ? mine : e.getBoundingClientRect();
+      const ay = a.top + a.height / 2 - o.top;
+      const by = b.top + b.height / 2 - o.top;
+      let x1: number, d: string;
+      if (Math.abs(a.left - b.left) < 4) {
+        // same column: bow out to the right
+        x1 = a.right - o.left;
+        const x2 = b.right - o.left;
+        const bow = Math.min(90, 30 + Math.abs(by - ay) / 4);
+        d = `M${x1},${ay} C${x1 + bow},${ay} ${x2 + bow},${by} ${x2},${by}`;
+      } else {
+        const right = b.left > a.left;
+        x1 = (right ? a.right : a.left) - o.left;
+        const x2 = (right ? b.left : b.right) - o.left;
+        const k = Math.max(40, Math.abs(x2 - x1) / 2) * (right ? 1 : -1);
+        d = `M${x1},${ay} C${x1 + k},${ay} ${x2 - k},${by} ${x2},${by}`;
+      }
+      out.push({ d, x1, y1: ay });
+    }
+    return out;
+  });
 
   function visible(id: string) {
     if (app.isArchived(id)) return false; // archived categories stay off the board until unarchived
@@ -133,7 +182,22 @@
   const colTarget = (c: Column) => dnd.s && dnd.s.target?.kind === "column" && dnd.s.target.id === c.id ? dnd.s.target.index : -1;
 </script>
 
-<div class="board" bind:this={boardEl}>
+<svelte:window onresize={bump} />
+
+<div class="board" bind:this={boardEl} onscrollcapture={bump}>
+  {#if splines.length}
+    <svg class="splines" aria-hidden="true">
+      <defs>
+        <marker id="spline-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M0,0 L10,5 L0,10 z" />
+        </marker>
+      </defs>
+      {#each splines as l, i (i)}
+        <path d={l.d} marker-end="url(#spline-arrow)" />
+        <circle cx={l.x1} cy={l.y1} r="3.5" />
+      {/each}
+    </svg>
+  {/if}
   {#if offboard}
     <div class="offboard" class:hot={overIcon} data-offboard>
       <Icon name="board-off" size={18} /> Take off the board
@@ -171,17 +235,24 @@
                 class="card"
                 data-card={id}
                 class:dragging={dnd.s?.kind === "card" && dnd.s.id === id}
+                class:top={ci.top}
+                style:--cat={ci.cat?.color ?? "var(--text3)"}
                 role="button"
                 tabindex="0"
                 onpointerdown={(e) => startDrag(e, "card", id, ci.node.text || "Untitled", () => app.openCard(id))}
                 onkeydown={(e) => e.key === "Enter" && app.openCard(id)}
                 oncontextmenu={(e) => cardMenu(e, id)}
+                onpointerenter={() => (hoverId = id)}
+                onpointerleave={() => hoverId === id && (hoverId = null)}
               >
-                <div class="card-title">{ci.node.text || "Untitled"}</div>
-                {#if ci.sub}<div class="card-sub faint">in {ci.sub}</div>{/if}
+                <div class="card-title">
+                  {#if ci.tk}{ci.node.text.slice(0, ci.tk.start)}<span style:color={ci.cat?.color}>{ci.node.text.slice(ci.tk.start, ci.tk.end)}</span>{ci.node.text.slice(ci.tk.end)}{:else}{ci.node.text || "Untitled"}{/if}
+                </div>
+                {#if ci.parent}<div class="card-sub faint" title={ci.parentFull}>in {ci.parent}</div>{/if}
                 <div class="card-meta">
                   <span class="dot" style:background={ci.cat?.color ?? "var(--text3)"}></span>
                   <span>{ci.cat?.name ?? "No category"}</span>
+                  <JiraChip text={ci.node.text} small />
                   {#if ci.links}<span class="links"><Icon name="link" size={13} />{ci.links}</span>{/if}
                 </div>
                 {#if ci.p.total}
@@ -263,6 +334,35 @@
     flex-direction: column;
     min-width: 0;
     position: relative;
+  }
+  .splines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 5;
+    overflow: visible;
+    animation: fade-in 0.12s ease-out;
+  }
+  .splines path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linecap: round;
+    opacity: 0.75;
+  }
+  .splines marker path {
+    fill: var(--accent);
+    stroke: none;
+  }
+  .splines circle {
+    fill: var(--accent);
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
   }
   .offboard {
     position: absolute;
@@ -392,6 +492,10 @@
   .card:hover {
     border-color: var(--line-strong);
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  }
+  /* a top-level item of a list: a thin border in its category's colour */
+  .card.top {
+    border-color: var(--cat);
   }
   .card.dragging {
     opacity: 0.4;
