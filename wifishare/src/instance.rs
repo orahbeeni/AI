@@ -5,9 +5,9 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-/// Local-only port next to the sharing port.
+/// Local-only port two above the sharing port (`port + 1` is where phones connect).
 fn addr(port: u16) -> SocketAddr {
-    SocketAddr::from((Ipv4Addr::LOCALHOST, port.wrapping_add(1)))
+    SocketAddr::from((Ipv4Addr::LOCALHOST, port.wrapping_add(2)))
 }
 
 /// True if another wifishare window is running here; it has been asked to come forward.
@@ -27,7 +27,7 @@ where
     T: Clone,
 {
     let Ok(listener) = TcpListener::bind(addr(port)) else {
-        log::debug!("single-instance port {} is busy", port.wrapping_add(1));
+        log::debug!("single-instance port {} is busy", port.wrapping_add(2));
         return;
     };
     std::thread::spawn(move || {

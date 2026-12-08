@@ -7,7 +7,8 @@
 #
 # A running copy (from the window, a terminal or the systemd user unit in packaging/) is
 # restarted on the new binary. The applications menu entry, and the start-at-login one if
-# Settings > Startup turned it on, point at the installed binary. If /dev/uinput is not writable
+# Settings > Startup turned it on, point at the installed binary. The build being replaced is
+# kept in ~/.local/share/wifishare/previous/. If /dev/uinput is not writable
 # yet, the udev rule the client needs is installed (asks for sudo); log out and back in after that.
 set -euo pipefail
 
@@ -29,7 +30,20 @@ for a in "$@"; do
     esac
 done
 
-[ "$BUILD" = 1 ] && cargo build --release
+if [ "$BUILD" = 1 ]; then
+    # The window is a web page (ui/, built with npm) in the system WebKitGTK.
+    missing=()
+    command -v npm >/dev/null || missing+=(nodejs npm)
+    pkg-config --exists webkit2gtk-4.1 2>/dev/null || missing+=(libwebkit2gtk-4.1-dev)
+    pkg-config --exists ayatana-appindicator3-0.1 2>/dev/null || missing+=(libayatana-appindicator3-dev)
+    pkg-config --exists librsvg-2.0 2>/dev/null || missing+=(librsvg2-dev)
+    if [ ${#missing[@]} -gt 0 ]; then
+        echo "Building needs: sudo apt install ${missing[*]}" >&2
+        echo "(Node 20 or newer; Ubuntu 24.04's nodejs is fine.)" >&2
+        exit 1
+    fi
+    cargo build --release
+fi
 BIN=target/release/$NAME
 [ -x "$BIN" ] || { echo "$BIN not found; run without --no-build" >&2; exit 1; }
 
@@ -51,6 +65,17 @@ for _ in $(seq 40); do
     [ "$SERVICE" = 1 ] && [ "$(pgrep -x "$NAME" | wc -l)" -le 1 ] && break
     sleep 0.25
 done
+
+# Keep the build being replaced, so it can be put back:
+#   cp ~/.local/share/wifishare/previous/wifishare-<date> ~/.local/bin/wifishare
+if [ -f "$DEST" ]; then
+    KEEP=$DATA/$NAME/previous
+    mkdir -p "$KEEP"
+    STAMP=$(date -r "$DEST" +%Y-%m-%d-%H%M)
+    cp -p "$DEST" "$KEEP/$NAME-$STAMP"
+    [ -f "$LAUNCHER" ] && cp -p "$LAUNCHER" "$KEEP/$NAME-$STAMP.desktop"
+    echo "Kept the previous build as $KEEP/$NAME-$STAMP"
+fi
 
 # install unlinks the old file first, so this works even while the old binary is still running.
 install -D -m 755 "$BIN" "$DEST"

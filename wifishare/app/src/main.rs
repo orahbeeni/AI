@@ -1,4 +1,7 @@
 //! wifishare: share one keyboard and mouse (and the clipboard) between computers on a LAN.
+//! Without a command the window opens (gui/); the commands run the same engine headless.
+
+mod gui;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -9,10 +12,10 @@ use clap::{Parser, Subcommand};
 use wifishare::config::{self, Config, Identity, Paths, Peers, Role};
 use wifishare::geom::Side;
 use wifishare::status::{Approval, Hub};
-use wifishare::{autostart, client, files, gui, logger, netwatch, pair, platform, server};
+use wifishare::{autostart, client, files, logger, netwatch, pair, platform, server};
 
 #[derive(Parser)]
-#[command(version, about = "Share a keyboard, mouse and clipboard between computers over Wi-Fi/LAN")]
+#[command(name = "wifishare", version, about = "Share a keyboard, mouse and clipboard between computers over Wi-Fi/LAN")]
 struct Cli {
     /// Keep config, keys and cache in this folder instead of the usual places.
     #[arg(long, global = true, value_name = "DIR")]

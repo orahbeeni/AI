@@ -26,7 +26,11 @@ for a in "$@"; do
     esac
 done
 
-[ "$BUILD" = 1 ] && cargo build --release
+if [ "$BUILD" = 1 ]; then
+    # The window is a web page (ui/), built with npm.
+    command -v npm >/dev/null || { echo "Building needs Node.js 20 or newer: brew install node" >&2; exit 1; }
+    cargo build --release
+fi
 BIN=target/release/$NAME
 [ -x "$BIN" ] || { echo "$BIN not found; run without --no-build" >&2; exit 1; }
 

@@ -7,10 +7,12 @@ computers (see [Android phones](#android-phones)). It is built to survive
 flaky Wi-Fi: take the server out of range, put it to sleep, or let it come back with a
 different IP, and the client reconnects on its own within a second of the server reappearing.
 
-It has a window for everyday use (status, screen arrangement, pairing, settings) and a
-command line for scripting and headless machines.
+It has a window for everyday use (status, screen arrangement, pairing, copying files, synced
+folders, settings) and a command line for scripting and headless machines. Synced folders run
+on [Mutagen](https://mutagen.io), which wifishare installs and manages; the full Mutagen tool
+set (port forwarding, projects, per-session settings) is in its own *Sync manager* window.
 
-![The Mac's view: the ThinkPad sits to its left and has the cursor](docs/server.png)
+![Screens on the computer that shares its keyboard: the laptop and its two monitors sit to the right](docs/server.png)
 
 | | macOS | Windows | Linux (X11 and Wayland) |
 |---|---|---|---|
@@ -26,10 +28,18 @@ machines yet, so expect rough edges there and please report them.
 
 ## Build
 
-Rust 1.88 or newer (`rustup`), then in this folder:
+You need Rust 1.88 or newer (`rustup`) and Node.js 20 or newer. The window is a web page
+(`ui/`, Svelte) shown by [Tauri](https://tauri.app) in the system's web view, and the build runs
+npm for it. Ubuntu also needs the WebKitGTK development files:
 
 ```sh
-cargo build --release          # binary: target/release/wifishare
+sudo apt install nodejs npm libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+```
+
+Then, in this folder:
+
+```sh
+cargo build --release          # binary: target/release/wifishare (the page is built into it)
 ```
 
 Or build and install in one go. Either script restarts a running copy on the new build, and
@@ -60,13 +70,14 @@ as downloadable artifacts.
 4. **Mac:** in *Screens*, drag the ThinkPad to the side of the Mac's screen where it physically
    sits. The change applies immediately.
 
-On Ubuntu, closing the window keeps wifishare running in the top bar (tray). Click the icon to
-reopen it. Settings > Startup can start it at login and add it to the applications menu.
+Closing the window keeps wifishare running in the top bar (tray on Ubuntu, menu bar on the Mac,
+notification area on Windows). Click the icon to reopen it; its menu also starts and stops
+sharing and pauses or resumes all synced folders. Settings > Startup can start it at login and add it to the applications menu.
 
 The Linux client needs write access to `/dev/uinput`. The window (or `wifishare info`) says
 whether it has it and gives the one-time udev rule if not.
 
-![The ThinkPad's view while the Mac is out of range](docs/client.png)
+![The laptop's view: connected, a clipboard copy just arrived, one synced folder](docs/client.png)
 
 ### Without the window
 
@@ -143,6 +154,27 @@ on the right. Folders are copied whole.
 
 Opening a remote file and saving straight back to it is not built; copy it, edit it, send it
 back.
+
+## Synced folders
+
+The **Sync** tab keeps folders identical between computers: change a file on either side and
+the other follows within a second, in both directions. It is a front end for
+[Mutagen](https://mutagen.io), which does the syncing over SSH (or between local folders, or
+into Docker containers).
+
+- **Install.** The first time, *Install Mutagen* downloads the latest release from GitHub,
+  checks it and starts it. It goes into wifishare's own folder; a `mutagen` already on the PATH
+  is used too. *Other versions…* picks another release or a binary of your own.
+- **New synced folder.** Pick the folder here and the one on the other computer
+  (`user@host:~/path`, using your normal SSH setup), and how conflicts are settled. The list
+  shows each session's state, progress, conflicts and problems, with pause, resume, flush,
+  reset and delete.
+- **Sync manager.** The button at the top opens a second window with everything else Mutagen
+  does: port forwarding, `mutagen.yml` projects, the daemon, saved endpoints, a console for any
+  `mutagen` command, and full per-session settings.
+
+Each computer needs SSH reachable from the one that creates the session; Mutagen copies its own
+small agent to the other side over SSH. Your SSH keys and `~/.ssh/config` are used as they are.
 
 ## Android phones
 
@@ -233,16 +265,22 @@ several instances on one machine.
 - Phones: Android only. Only one computer is linked at a time, and switching stops copies that
   are still running with the computer you leave. A computer in *Be controlled* mode accepts
   phones only after it has been paired with a server.
-- The tray icon exists on Linux only. On macOS and Windows, closing the window quits; leave it
-  open or minimized while sharing.
+- The window, tray and Sync pages have only run on Linux so far. The Windows build compiles;
+  the macOS one is built by CI only. Expect rough edges on both.
+- Synced folders need SSH set up between the computers by hand; wifishare's pairing does not
+  set it up yet.
 
 ## Tests
 
 ```sh
-cargo test               # switching logic, key tables, encryption, framing, dead-link detection, pairing
-WIFISHARE_SHOTS=dir cargo test gui::tests -- --ignored   # render the window to PNGs, headless
+cargo test --workspace   # switching logic, key tables, encryption, framing, dead-link detection, pairing, Mutagen parsing
 scripts/run_e2e.sh       # Linux/macOS: two local instances, file-backed clipboards, logged input
+scripts/xsession.sh start   # Linux: the window on a hidden X display (Xvfb), isolated settings
 ```
+
+`scripts/xsession.sh` runs the window with a temporary HOME, port 24970 and fake input,
+clipboard and sound, so it never touches the real setup; `shot` takes a screenshot, `drive`
+clicks and types (`scripts/xdrive.py`), `stop` cleans up.
 
 The end-to-end script pairs two instances, then checks clipboard text and files both ways, a
 large clipboard over a bulk connection, a frozen server (detected, reconnected, still syncing),

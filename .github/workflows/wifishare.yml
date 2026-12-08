@@ -20,13 +20,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # The window is a web page (wifishare/ui) shown by Tauri; build.rs builds it with npm.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: wifishare/ui/package-lock.json
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - name: Unit tests
-        run: cargo test
+        run: cargo test --workspace
       - name: Release build
         run: cargo build --release
       # What the Android app (android/wifishare) builds on: networking, pairing, shared folders.
       - name: Phone engine build
-        run: cargo build --lib --no-default-features
+        run: cargo build -p wifishare --lib --no-default-features
       # Pairing, clipboard text/files both ways, dead-link detection, reconnect, replay and
       # LAN discovery, with file-backed clipboards and logged input (no desktop needed).
       - name: End-to-end

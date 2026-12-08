@@ -26,8 +26,6 @@ pub mod files;
 pub mod fsutil;
 pub mod geom;
 #[cfg(feature = "desktop")]
-pub mod gui;
-#[cfg(feature = "desktop")]
 pub mod icon;
 #[cfg(feature = "desktop")]
 pub mod instance;

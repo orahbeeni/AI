@@ -1,0 +1,31 @@
+[package]
+name = "wifishare-app"
+version = "0.1.0"
+edition = "2024"
+description = "wifishare's window, tray and command line"
+
+[[bin]]
+name = "wifishare"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+wifishare = { path = ".." }
+mutagen-gui-core = { path = "../mutagen" }
+# custom-protocol: serve the built UI from the binary, so a plain `cargo build` makes a working app.
+tauri = { version = "2", features = ["tray-icon", "image-png", "custom-protocol"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-notification = "2"
+anyhow = "1.0.104"
+clap = { version = "4.6.7", features = ["derive"] }
+dirs = "7.0.0"
+hex = "0.4.3"
+log = "0.4.34"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "signal", "macros"] }
+toml = "1.1.8"
